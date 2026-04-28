@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DRIFT — Interpretability Analysis</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080a0f;
+    --surface: #0e1117;
+    --surface2: #151820;
+    --border: #1e2430;
+    --accent: #4f8ef7;
+    --accent2: #e05c5c;
+    --accent3: #f7c94f;
+    --text: #e8eaf0;
+    --text-dim: #6b7280;
+    --text-mid: #9ca3af;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'JetBrains Mono', monospace;
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  /* ── noise grain overlay ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.4;
+  }
+
+  /* ── header ── */
+  header {
+    position: relative;
+    padding: 80px 60px 60px;
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  header::after {
+    content: '';
+    position: absolute;
+    top: -120px; left: -80px;
+    width: 500px; height: 500px;
+    background: radial-gradient(circle, rgba(79,142,247,0.08) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    border: 1px solid rgba(79,142,247,0.3);
+    padding: 4px 10px;
+    border-radius: 2px;
+    margin-bottom: 24px;
+  }
+
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(2rem, 5vw, 4rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin-bottom: 16px;
+  }
+
+  h1 span { color: var(--accent); }
+
+  .subtitle {
+    font-size: 13px;
+    color: var(--text-mid);
+    max-width: 600px;
+    line-height: 1.7;
+    font-weight: 300;
+  }
+
+  .meta-row {
+    display: flex;
+    gap: 32px;
+    margin-top: 32px;
+    flex-wrap: wrap;
+  }
+
+  .meta-item {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  .meta-item strong {
+    display: block;
+    color: var(--text-mid);
+    font-weight: 600;
+    margin-bottom: 2px;
+  }
+
+  /* ── nav ── */
+  nav {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(8,10,15,0.85);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 60px;
+    display: flex;
+    gap: 0;
+  }
+
+  nav a {
+    display: block;
+    padding: 16px 20px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+    transition: color 0.2s, border-color 0.2s;
+  }
+
+  nav a:hover { color: var(--text); border-color: var(--border); }
+  nav a.active { color: var(--accent); border-color: var(--accent); }
+
+  /* ── main layout ── */
+  main {
+    position: relative;
+    z-index: 1;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 60px 60px 120px;
+  }
+
+  /* ── section ── */
+  .section {
+    margin-bottom: 100px;
+    opacity: 0;
+    transform: translateY(24px);
+    animation: fadeUp 0.6s ease forwards;
+  }
+
+  .section:nth-child(1) { animation-delay: 0.1s; }
+  .section:nth-child(2) { animation-delay: 0.2s; }
+  .section:nth-child(3) { animation-delay: 0.3s; }
+
+  @keyframes fadeUp {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .section-header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 32px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-num {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    opacity: 0.6;
+  }
+
+  h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .section-desc {
+    font-size: 12px;
+    color: var(--text-mid);
+    line-height: 1.8;
+    max-width: 700px;
+    margin-bottom: 36px;
+    font-weight: 300;
+  }
+
+  .section-desc strong { color: var(--accent3); font-weight: 600; }
+
+  /* ── findings box ── */
+  .findings {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 20px 24px;
+    margin-bottom: 32px;
+    font-size: 12px;
+    line-height: 1.8;
+    color: var(--text-mid);
+  }
+
+  .findings .finding-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+
+  .findings ul { padding-left: 16px; }
+  .findings li { margin-bottom: 6px; }
+  .findings li::marker { color: var(--accent); }
+  .findings strong { color: var(--text); }
+
+  /* ── image card ── */
+  .img-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    cursor: zoom-in;
+    transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+    position: relative;
+  }
+
+  .img-card:hover {
+    border-color: rgba(79,142,247,0.4);
+    transform: translateY(-2px);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.5);
+  }
+
+  .img-card::after {
+    content: '⤢  zoom';
+    position: absolute;
+    top: 10px; right: 10px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: white;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.15);
+    padding: 4px 8px;
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+
+  .img-card:hover::after { opacity: 1; }
+
+  .img-card img {
+    width: 100%;
+    display: block;
+  }
+
+  .img-card-label {
+    padding: 12px 16px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .img-card-label .badge {
+    background: rgba(79,142,247,0.12);
+    color: var(--accent);
+    border: 1px solid rgba(79,142,247,0.25);
+    padding: 2px 7px;
+    border-radius: 2px;
+    font-size: 9px;
+  }
+
+  /* ── grid layouts ── */
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  .grid-1 { display: grid; grid-template-columns: 1fr; }
+
+  /* ── lightbox ── */
+  #lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.92);
+    backdrop-filter: blur(12px);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+    cursor: zoom-out;
+  }
+
+  #lightbox.open {
+    opacity: 1;
+    pointer-events: all;
+  }
+
+  #lightbox img {
+    max-width: 90vw;
+    max-height: 90vh;
+    object-fit: contain;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow: 0 40px 80px rgba(0,0,0,0.8);
+    transform: scale(0.95);
+    transition: transform 0.3s;
+  }
+
+  #lightbox.open img { transform: scale(1); }
+
+  #lightbox-close {
+    position: absolute;
+    top: 24px; right: 28px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    cursor: pointer;
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    border-radius: 2px;
+    transition: color 0.2s, border-color 0.2s;
+  }
+
+  #lightbox-close:hover { color: var(--text); border-color: var(--text-mid); }
+
+  #lightbox-caption {
+    position: absolute;
+    bottom: 28px;
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+  }
+
+  /* ── footer ── */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 32px 60px;
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: gap;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── responsive ── */
+  @media (max-width: 768px) {
+    header, nav, main, footer { padding-left: 24px; padding-right: 24px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    h1 { font-size: 2rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- lightbox -->
+<div id="lightbox">
+  <span id="lightbox-close">ESC — close</span>
+  <img id="lightbox-img" src="" alt="">
+  <span id="lightbox-caption"></span>
+</div>
+
+<!-- header -->
+<header>
+  <div class="tag">CS585 · Group Project · BU</div>
+  <h1>DRIFT<br><span>Interpretability</span> Analysis</h1>
+  <p class="subtitle">
+    Transformation-Invariant Fingerprints for Robust Diffusion Model Attribution —
+    visualizing what the contrastive encoder learns across 10 commercial generators.
+  </p>
+  <div class="meta-row">
+    <div class="meta-item"><strong>Model</strong>ResNet-50 + SupCon</div>
+    <div class="meta-item"><strong>Dataset</strong>WILD Closed Set</div>
+    <div class="meta-item"><strong>Generators</strong>10 classes</div>
+    <div class="meta-item"><strong>Method</strong>Grad-CAM + Fourier</div>
+  </div>
+</header>
+
+<!-- nav -->
+<nav>
+  <a href="#gradcam" class="active">01 — Grad-CAM</a>
+  <a href="#fourier">02 — Fourier Spectrum</a>
+  <a href="#radial">03 — Radial Power</a>
+</nav>
+
+<!-- main -->
+<main>
+
+  <!-- section 1: gradcam -->
+  <section class="section" id="gradcam">
+    <div class="section-header">
+      <span class="section-num">01</span>
+      <h2>Grad-CAM Heatmaps</h2>
+    </div>
+    <p class="section-desc">
+      Grad-CAM highlights which spatial regions most influence the model's attribution decision.
+      Red/yellow = high activation (model focuses here); blue = low activation.
+      <strong>Key finding:</strong> the encoder consistently attends to facial regions — eyes, nose, and mouth —
+      suggesting different diffusion models leave generator-specific fingerprints in how they render human faces.
+    </p>
+    <div class="findings">
+      <div class="finding-title">Observations</div>
+      <ul>
+        <li>Most predictions at <strong>1.00 confidence</strong> — model is highly certain</li>
+        <li>Facial regions dominate activation across all 10 generators</li>
+        <li>Leonardo AI (row 5) shows lower confidence (~0.74) — harder to distinguish</li>
+        <li>Heatmap patterns vary subtly between generators, indicating learned fingerprints</li>
+      </ul>
+    </div>
+    <div class="grid-1">
+      <div class="img-card" onclick="openLightbox(this)">
+        <img src="gradcam_drift.png" alt="Grad-CAM Attribution Analysis">
+        <div class="img-card-label">
+          Grad-CAM — All 10 Generators × 3 Samples
+          <span class="badge">click to zoom</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- section 2: fourier -->
+  <section class="section" id="fourier">
+    <div class="section-header">
+      <span class="section-num">02</span>
+      <h2>Fourier Frequency Spectrum</h2>
+    </div>
+    <p class="section-desc">
+      2D log-magnitude FFT of each image, shifted so the DC component (low frequency) is at center.
+      Bright center = strong low-frequency structure. Bright cross = strong horizontal/vertical edges.
+      <strong>Key finding:</strong> spectra look largely similar across generators,
+      indicating frequency features alone are insufficient for attribution.
+    </p>
+    <div class="findings">
+      <div class="finding-title">Observations</div>
+      <ul>
+        <li>All generators share similar low-frequency energy distribution</li>
+        <li>Some generators show stronger cross-artifacts (horizontal/vertical edges)</li>
+        <li>Visual similarity motivates the need for <strong>learned contrastive representations</strong></li>
+      </ul>
+    </div>
+    <div class="grid-1">
+      <div class="img-card" onclick="openLightbox(this)">
+        <img src="fourier_spectrum_drift.png" alt="Fourier Frequency Spectrum">
+        <div class="img-card-label">
+          2D Fourier Spectrum — All 10 Generators × 3 Samples
+          <span class="badge">click to zoom</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- section 3: radial -->
+  <section class="section" id="radial">
+    <div class="section-header">
+      <span class="section-num">03</span>
+      <h2>Radial Average Power Spectrum</h2>
+    </div>
+    <p class="section-desc">
+      Collapses the 2D spectrum into a 1D curve by averaging energy at each radial frequency.
+      Allows direct comparison of high-frequency detail across generators.
+      <strong>Key finding:</strong> Stable Diffusion XL consistently generates smoother images
+      with lower high-frequency energy; curves are otherwise tightly clustered.
+    </p>
+    <div class="findings">
+      <div class="finding-title">Observations</div>
+      <ul>
+        <li><strong>Stable Diffusion XL</strong> (yellow-green) is a clear outlier — lowest high-freq energy</li>
+        <li><strong>Starry AI</strong> shows slightly higher low-frequency energy at origin</li>
+        <li>Most generators are <strong>indistinguishable by frequency alone</strong></li>
+        <li>Supports using contrastive learning over frequency-based baselines</li>
+      </ul>
+    </div>
+    <div class="grid-1">
+      <div class="img-card" onclick="openLightbox(this)">
+        <img src="radial_spectrum_drift.png" alt="Radial Average Power Spectrum">
+        <div class="img-card-label">
+          Radial Average Power Spectrum — 10 Generators
+          <span class="badge">click to zoom</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <span>DRIFT · Boston University CS585 · 2026</span>
+  <span>Mei Aohan · So Yan Ho Martin · Aiden Wong · Daniel Chen · Adittya Singh</span>
+</footer>
+
+<script>
+  // lightbox
+  function openLightbox(card) {
+    const img = card.querySelector('img');
+    const label = card.querySelector('.img-card-label').childNodes[0].textContent.trim();
+    document.getElementById('lightbox-img').src = img.src;
+    document.getElementById('lightbox-caption').textContent = label;
+    document.getElementById('lightbox').classList.add('open');
+  }
+
+  document.getElementById('lightbox').addEventListener('click', function(e) {
+    if (e.target === this || e.target.id === 'lightbox-close') {
+      this.classList.remove('open');
+    }
+  });
+
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
+  });
+
+  // active nav on scroll
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('nav a');
+
+  window.addEventListener('scroll', () => {
+    let current = '';
+    sections.forEach(s => {
+      if (window.scrollY >= s.offsetTop - 100) current = s.id;
+    });
+    navLinks.forEach(a => {
+      a.classList.toggle('active', a.getAttribute('href') === '#' + current);
+    });
+  });
+</script>
+
+</body>
+</html>
